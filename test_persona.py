@@ -148,6 +148,15 @@ def test_utility_calls_ignore_persona() -> None:
         "2026-11-03", use_persona=True)
     assert "МАНЕРА МОВИ" in default_sys
 
+    # include_core=False — повністю власний системний промпт плагіна (таро):
+    # без ядра «групового чату» і без персони
+    only_plugin = gemini_client._build_system_instruction(
+        "2026-11-03", use_persona=False,
+        prompt_override="Ти — таролог.", include_core=False)
+    assert only_plugin.startswith("Ти — таролог.")
+    assert "ФАКТИ" not in only_plugin
+    assert "Башмак" not in only_plugin and "Роза" not in only_plugin
+
     # ask_gemini приймає use_persona (сумісна сигнатура для службових дзвінків)
     sig = inspect.signature(gemini_client.ask_gemini)
     assert "use_persona" in sig.parameters

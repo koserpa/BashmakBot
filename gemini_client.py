@@ -89,14 +89,18 @@ def _log_usage(response, label: str) -> None:
 
 
 async def ask_gemini(contents, current_date_str, *, use_persona: bool = True,
-                     prompt_override: str | None = None):
+                     prompt_override: str | None = None,
+                     include_core: bool = True):
     """use_persona=False — службові виклики (сумаризація, витягування
     пам'яті): нейтральний дефолтний промпт замість активної персони.
-    prompt_override — власний промпт плагіна замість персони."""
+    prompt_override — власний промпт плагіна замість персони.
+    include_core=False — не додавати навіть спільне ядро чату (таро:
+    розклад не має звучати як переписка друзів-студентів)."""
     async with _gemini_sem:
         return await _ask_gemini_inner(contents, current_date_str,
                                        use_persona=use_persona,
-                                       prompt_override=prompt_override)
+                                       prompt_override=prompt_override,
+                                       include_core=include_core)
 
 
 # --- Лічильник запитів до Gemini (для /model, без походу в логи) -----------
@@ -188,7 +192,8 @@ def parse_voice_marker(answer: str) -> tuple[bool, str]:
 
 
 def _build_system_instruction(current_date_str: str, use_persona: bool = True,
-                              prompt_override: str | None = None) -> str:
+                              prompt_override: str | None = None,
+                              include_core: bool = True) -> str:
     # Промпт активної персони (persona.py): Башмак або Гога/Роза/Козак
     # (/swap). Кожна персона з config.PERSONAS вже містить спільне ядро
     # (config.CORE_PROMPT) + свій характер; читається на кожен запит,
@@ -200,7 +205,10 @@ def _build_system_instruction(current_date_str: str, use_persona: bool = True,
     # у контекст назавжди і мають бути нейтральними.
     # Тут лише технічні доповнення: дата, формат історії, голос.
     if prompt_override:
-        base = config.CORE_PROMPT + "\n\n" + prompt_override
+        # include_core=False — таро: ядро «групового чату друзів» там зайве
+        # (жарти, [ПИТАННЯ ...], ліміт 1-2 речення) і псує голос таролога.
+        base = (config.CORE_PROMPT + "\n\n" + prompt_override
+                if include_core else prompt_override)
     elif use_persona:
         base = persona.current_prompt()
     else:
@@ -282,11 +290,12 @@ def _extract_retry_after(e: errors.ClientError) -> int | None:
 
 async def _ask_gemini_inner(contents: list, current_date_str: str,
                             *, use_persona: bool = True,
-                            prompt_override: str | None = None) -> str:
+                            prompt_override: str | None = None,
+                            include_core: bool = True) -> str:
     last_error: Exception | None = None
     system_instruction = _build_system_instruction(
         current_date_str, use_persona=use_persona,
-        prompt_override=prompt_override)
+        prompt_override=prompt_override, include_core=include_core)
 
     for attempt in range(GEMINI_MAX_RETRIES + 1):
         # на останній спробі пробуємо запасну модель, якщо вона задана

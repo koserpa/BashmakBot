@@ -151,6 +151,34 @@ def test_menu_has_ask_button() -> None:
     print("  меню має кнопку «Своє питання» ✓")
 
 
+def test_interpret_ignores_persona() -> None:
+    """Таро не говорить голосом активної персони (/swap): тлумачення
+    йде з окремим характером таролога, без персони чату."""
+    captured: dict = {}
+
+    async def fake_ask(contents, date_str, **kwargs):
+        captured.update(kwargs)
+        return "Смерть тут — не жарт, а кінець старого етапу."
+
+    old_ask, old_quota = tarot.ask_gemini, tarot.quota_low
+    tarot.ask_gemini = fake_ask
+    tarot.quota_low = lambda: False
+    try:
+        drawn = td.draw(3, rng=random.Random(7))
+        out = asyncio.run(tarot._interpret("ppf", drawn, "чи буде мир?"))
+    finally:
+        tarot.ask_gemini, tarot.quota_low = old_ask, old_quota
+
+    assert out.startswith("Смерть тут")
+    assert captured["use_persona"] is False
+    assert captured["include_core"] is False
+    assert captured["prompt_override"] == tarot.TAROT_SYSTEM_PROMPT
+    low = tarot.TAROT_SYSTEM_PROMPT.lower()
+    assert "таролог" in low
+    assert "козак" not in low and "башмак" not in low
+    print("  таро не використовує активну персону ✓")
+
+
 def test_formatting() -> None:
     drawn = [
         td.Drawn(td.BY_ID["major_13"], False),   # Смерть
@@ -193,6 +221,7 @@ def main() -> None:
     test_trigger_question()
     test_question_reply()
     test_menu_has_ask_button()
+    test_interpret_ignores_persona()
     test_formatting()
     print("ALL TESTS OK")
 
