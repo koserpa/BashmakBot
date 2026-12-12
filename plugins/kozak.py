@@ -30,6 +30,20 @@ _TRIGGER_RE = re.compile(
     r"(?i)\b(козак|козаки|козаче|kozak)\b"
 )
 
+
+class KozakTriggerFilter(BaseFilter):
+    """Природний тригер: слово «козак»/«kozak» у тексті.
+
+    Команди (текст зі слеша) НЕ чіпаємо: інакше `/swap kozak` з'їдається
+    цитатником раніше, ніж дійде до хендлера /swap.
+    """
+
+    async def __call__(self, message: Message) -> bool:
+        text = message.text or message.caption or ""
+        if not text or text.lstrip().startswith("/"):
+            return False
+        return bool(_TRIGGER_RE.search(text))
+
 COOLDOWN_S = 120
 _last_quote: dict[int, float] = {}
 
@@ -199,12 +213,6 @@ async def on_trigger(message: types.Message):
 
 def register_handlers(dp):
     dp.message.register(cmd_kozak, Command("kozak"))
-    # Фільтр для природного тригера: перевіряємо message.text через regex
-    class KozakTriggerFilter(BaseFilter):
-        async def __call__(self, message: Message) -> bool:
-            text = message.text or message.caption or ""
-            return bool(_TRIGGER_RE.search(text))
-
     dp.message.register(on_trigger, KozakTriggerFilter())
 
 

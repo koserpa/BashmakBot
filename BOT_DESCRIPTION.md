@@ -20,6 +20,7 @@ BashmakBot is a feature-rich Telegram bot designed for a group chat of friends/s
    - Launches background watchers (date sync, idle chat, reminders)
    - Begins polling for updates
    - **Loads plugins** from `plugins/` folder (see below)
+   - Sets Telegram's native command menu on startup (`bot_commands.py`): the menu button next to the input shows all public commands; admin-only commands are scoped to the owner's private chat
 
 2. **config.py** - Configuration & Constants
    - Loads environment variables via python-dotenv
@@ -62,7 +63,7 @@ BashmakBot is a feature-rich Telegram bot designed for a group chat of friends/s
      - Media handling (downloads images/voice/documents for AI analysis)
      - Voice response generation (when enabled/appropriate)
      - Reaction emoji handling (unprompted reactions)
-     - Special command processing (/start, /help, /remind, /gadalka, etc.)
+     - Special command processing (/start, /help, /remind, /tarot, etc.)
      - Admin-only commands (/reset, /status, /model, /features)
      - Background task spawning for drama detection and absence pokes
 
@@ -123,7 +124,7 @@ BashmakBot is a feature-rich Telegram bot designed for a group chat of friends/s
 - **File Size Limits**: Rejects files >20MB to prevent overload
 
 ### Commands
-- User: `/start`, `/help`, `/rozklad [day]`, `/sprawdziany`, `/oceny`, `/remind <time> <text>`, `/reminders`, `/remind_del <id>`, `/gadalka`, `/swap [name]` (toggle through personas or pick directly: default "Башмак", "Гога" — drunk Georgian, "Роза" — flirty flower-seller; persisted via the state snapshot)
+- User: `/start`, `/help`, `/rozklad [day]`, `/sprawdziany`, `/oceny`, `/remind <time> <text>`, `/reminders`, `/remind_del <id>`, `/tarot [питання]`, `/swap [name]` (toggle through personas or pick directly: default "Башмак", "Гога" — drunk Georgian, "Роза" — flirty flower-seller; persisted via the state snapshot)
 - Admin: `/reset` (clear chat memory), `/profile` (edit user profiles: list / set / delete), `/status` (bot stats), `/model` (AI usage), `/features` (flag status)
 
 ### Configuration & Deployment
@@ -144,6 +145,7 @@ BashmakBot is a feature-rich Telegram bot designed for a group chat of friends/s
 - `/rozklad [день]`, `/rozklad тиждень` — реальний розклад з VULCAN; текстом теж («башмак, розклад на завтра»).
 - `/sprawdziany` — sprawdziany/картківки/дз на 30 днів («шо по дз» теж працює).
 - `/oceny` — всі оцінки за поточний семестр + зважений середній бал («шо по оцінках» теж працює).
+- `/tarot [питання]` — справжній розклад таро: повна колода 78 карт, карта дня, 3 карти; карти витягує код, Gemini лише тлумачить (`plugins/tarot.py`, `tarot_deck.py`).
 - `/vulcan_silence` — увімкнути/вимкнути проактивні сповіщення VULCAN у чаті.
 - `/fill <текст>` — ставит напоминание через `reminder_utils` (реально отправляет в чат через `reminders_watcher`).
 - `/joke` — случайная шутка (`plugins/funny.py`).

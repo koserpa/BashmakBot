@@ -123,12 +123,12 @@ USER_MEMORY_MAX_FACTS = int(os.getenv("USER_MEMORY_MAX_FACTS", "12") or "12")
 # у снапшоті й у кожному запиті до Gemini (головне джерело росту пам'яті).
 HISTORY_MSG_MAX_CHARS = int(os.getenv("HISTORY_MSG_MAX_CHARS", "800") or "800")
 
-# ЄДИНИЙ стиль бота — усі проактивні фічі (idle, drama, absence, /gadalka)
+# ЄДИНИЙ стиль бота — усі проактивні фічі (idle, drama, absence, /tarot)
 # у handlers.py спираються саме на цей тон і не вигадують власного.
 # Якщо хочеш «живішого» бота — міняй тон тут, в одному місці.
 
 # Список плагінів для авто-завантаження (ім'я папки у plugins/)
-ENABLED_PLUGINS = ["action", "hello", "funny", "kozak", "vulcan"]
+ENABLED_PLUGINS = ["action", "hello", "funny", "kozak", "vulcan", "tarot"]
 
 # ---------------------------------------------------------------------------
 # ЯДРО + ХАРАКТЕР (архітектура промптів, 15.11.2026)

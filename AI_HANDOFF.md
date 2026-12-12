@@ -89,7 +89,13 @@ $env:PYTHONIOENCODING="utf-8"; & "$env:LOCALAPPDATA\Programs\Python\Python313\py
   **`/status`** (адмін): uptime, Gemini RPD, TTS RPD, чатів у памʼяті, циклі:
   `date_sync`, `idle_chat`, `reminders`, `vulcan_notify` (або `vulcan_keepalive`).
 - Плагіни завантажуються з `plugins/`, список — `ENABLED_PLUGINS` у `config.py`
-  (зараз: `action`, `hello`, `funny`, `vulcan`).
+  (зараз: `action`, `hello`, `funny`, `kozak`, `vulcan`, `tarot`).
+- **Меню команд** (`bot_commands.py`) ставиться на старті після `get_me()`:
+  `setMyCommands` зі скоупами default + all_group_chats (публічні команди),
+  окремий скоуп `BotCommandScopeChat(STATE_CHAT_ID)` — публічні + адмінські,
+  і `MenuButtonCommands` для кнопки біля поля вводу. Помилки API лише
+  логуються, старт бота не валять. Додав нову команду — впиши її в
+  `PUBLIC_COMMANDS`/`ADMIN_COMMANDS`, інакше в меню її не буде.
 
 ### Плагіни (`plugins/`)
 - `vulcan.py` — команди розкладу: `/rozklad` (на завтра/дату), `/rozklad тиждень`;
@@ -98,6 +104,14 @@ $env:PYTHONIOENCODING="utf-8"; & "$env:LOCALAPPDATA\Programs\Python\Python313\py
   **Кнопки**: під карткою дня/тижня inline-кнопки (завтра/тиждень/sprawdziany),
   callback-хендлер `on_vulcan_callback` ловить `vulcan:*`.
 - `hello.py`, `funny.py`, `action.py` — дрібні розваги/привітання.
+- `tarot.py` — реальний розклад таро (`/tarot`, `/tarot день`, `/tarot 3`,
+  `/tarot <питання>`; текстові тригери «таро»/«карта дня»/«погадай» — тільки
+  зі зверненням до бота, кулдаун 120 с). Колода й чесний витяг — у
+  `tarot_deck.py` (78 карт, без повторів, ~28% перевернутих, карта дня
+  стабільна через `sha256(user_id + дата + сіль)`, без запису в стан).
+  Gemini НЕ обирає карти — отримує готовий список і лише тлумачить; при
+  вичерпаній квоті/збої показуються самі карти зі значеннями. Тексти карт
+  прямі (смерть/хвороби/гроші без евфемізмів).
 
 ### Довготривалий стан — `state_store.py` (31.10.2026)
 Koyeb Free: диск ефемерний → `data/*.json` не переживає редеплой. Тому стан
@@ -169,11 +183,14 @@ dirty-історію кожні 30 с. Env: `HISTORY_PERSIST_ENABLED`, `HISTORY_
   приказки в стилі мемів «Коли замість X сказав: Y». Тригери: `/kozak`,
   слово «козак»/«kozak» у повідомленні, reply. Кулдаун 120с на чат;
   при `quota_low` — fallback-цитати без Gemini. Запит іде з
-  `prompt_override` (ядро + цитатний характер).
+  `prompt_override` (ядро + цитатний характер). **Фікс 12.12.2026:**
+  тригер ігнорує будь-який текст зі слеша — інакше `/swap kozak`
+  перехоплювався цитатником раніше за хендлер `/swap` (персона не
+  перемикалась, а приходила цитата).
 
 ### Контекст користувачів: `user_profiles.py` + `user_memory.py` (03.11.2026)
 Динамічні шари, що додаються до LLM-промпту (свой — у відповіді людині,
-публічний — у /gadalka, absence-підколах і @згадках):
+публічний — у /tarot, absence-підколах і @згадках):
 
 - **Статичні профілі ВИДАЛЕНО (рішення власника 15.11.2026)**:
   `config.USER_CONTEXT = {}` лишається порожнім dict лише для

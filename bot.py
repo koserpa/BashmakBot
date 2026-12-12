@@ -5,6 +5,7 @@
 - media_utils.py     — робота з документами/медіа
 - gemini_client.py   — звернення до Gemini API
 - handlers.py        — усі Telegram-хендлери
+- bot_commands.py     — штатне меню команд Telegram (кнопка біля чату)
 - plugins/         — плагінна система (авто-завантаження)
 """
 import asyncio
@@ -23,6 +24,7 @@ import state_store
 import tasks
 import user_memory
 import vulcan_utils
+from bot_commands import setup_bot_commands
 from config import BOT_TOKEN, GEMINI_API_KEY, GEMINI_MODEL, STATE_CHAT_ID
 from handlers import idle_chat_watcher, register_handlers
 from plugins import load_plugins
@@ -117,6 +119,9 @@ async def main():
     me = await bot.get_me()
     bot_state.set_bot_identity(me.id, me.username, me.full_name)  # type: ignore
     log.info(f"Бот авторизований як @{me.username} (id={me.id})")
+
+    # Штатне меню Telegram: кнопка «Меню» біля чату + список команд по «/».
+    await setup_bot_commands(bot, STATE_CHAT_ID)
 
     # ВАЖЛИВО: плагіни реєструємо ПЕРЕД основними хендлерами. aiogram бере
     # перший хендлер, що підійшов, а загальний @dp.message(F.text) ловить

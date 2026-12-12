@@ -159,17 +159,10 @@ def get_public_context_for(user_id: Any = None, username: str | None = None) -> 
 
 def get_public_context_by_username(username: str) -> str:
     """ПУБЛІЧНИЙ профіль людини (профіль + авто-пам'ять). Використовується
-    скрізь, де бот пише в загальний чат щось про людину: /gadalka,
-    absence-підкол, згадки через @. Авто-факти публічно-безпечні за
+    скрізь, де бот пише в загальний чат щось про людину: згадки через @,
+    absence-підкол. Авто-факти публічно-безпечні за
     побудовою (витягування забороняє приватне), тому тут їх можна."""
     return get_public_context_for(username=username)
-
-
-def get_public_context(message: Message) -> str:
-    user = message.from_user
-    if not user:
-        return ""
-    return get_public_context_for(user.id, user.username)
 
 
 def get_mentioned_users_context(text: str) -> str:
@@ -630,7 +623,7 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
             "/remind 15m текст — поставити нагадування через 15 хв (є і 1h30m, і 18:00)\n"
             "/reminders — список активних нагадувань у чаті\n"
             "/remind_del номер — скасувати нагадування\n"
-            "/gadalka — робе прогноз на основі історії чата і контекста\n"
+            "/tarot [питання] — справжній розклад таро: 78 карт, карта дня або 3 карти (карти під спойлером)\n"
             "/my_memory — шо я запам'ятав про тебе\n"
             "/forget_me — стерти мою пам'ять про тебе"
         )
@@ -718,12 +711,19 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
         args = (message.text or "").split(maxsplit=1)
         if len(args) > 1:
             target = args[1].strip().lower().lstrip("@")
-            if not persona.set_mode(target):
+            if target not in persona.MODES:
                 known = "\n".join(
                     f"• /swap {m} — {persona.mode_name(m)}" for m in persona.MODES
                 )
                 await message.answer(f"🤨 Такої персони нема. Є:\n{known}")
                 return
+            if target == persona.mode():
+                await message.answer(
+                    f"🎭 Вже активна персона: {persona.mode_name()}\n"
+                    "Інша: /swap (по колу) або /swap <ім'я>"
+                )
+                return
+            persona.set_mode(target)
         else:
             persona.toggle()
 
@@ -881,26 +881,6 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
     @dp.message(Command("features"), IsAdmin())
     async def cmd_features(message: Message):
         await message.answer("⚙️ Фіча-флаги\n" + describe_flags())
-
-    @dp.message(Command("gadalka"))
-    async def cmd_gadalka(message: Message):
-        sender = message.from_user.full_name if message.from_user else "Хтось"
-        context = get_public_context(message)  # публічний контекст людини
-        recent = bot_state.get_history(message.chat.id)[-10:]
-
-        prompt = (
-            f"Зіграй містичну гадалку. Зроби коротке (1-2 речення) смішне, "
-            f"необразливе 'передбачення дня' для {sender}, зачепивши щось "
-            f"конкретне з інтересів у профілі чи з недавньої розмови. "
-            f"Не чіпай гроші, здоров'я чи інші вразливі теми.\n"
-            f"[Про людину]: {context}\n"
-            f"[Недавні повідомлення]: {recent}"
-        )
-        answer = await ask_gemini(
-            [{"role": "user", "parts": [{"text": prompt}]}],
-            get_current_date_str(),
-        )
-        await message.reply(f"🔮 {answer}")
 
     @dp.message(Command("my_memory"))
     async def cmd_my_memory(message: Message):

@@ -177,6 +177,29 @@ def test_identity_only_in_characters() -> None:
     print("  особа заявлена лише в характерах, ядро нейтральне ✓")
 
 
+def test_kozak_trigger_skips_commands() -> None:
+    """Регресія /swap kozak: цитатник не має з'їдати команди зі слешем."""
+    import asyncio
+
+    from plugins.kozak import KozakTriggerFilter
+
+    class Msg:
+        caption = None
+
+        def __init__(self, text: str):
+            self.text = text
+
+    async def check(text: str) -> bool:
+        return await KozakTriggerFilter()(Msg(text))
+
+    assert asyncio.run(check("козак, шо там"))
+    assert asyncio.run(check("kozak"))
+    assert not asyncio.run(check("/swap kozak"))
+    assert not asyncio.run(check("/swap козак"))
+    assert not asyncio.run(check("привіт, як ти"))
+    print("  kozak-тригер не з'їдає /swap ✓")
+
+
 if __name__ == "__main__":
     test_personas_registry()
     test_toggle_cycle()
@@ -187,5 +210,6 @@ if __name__ == "__main__":
     test_gemini_client_uses_persona()
     test_utility_calls_ignore_persona()
     test_identity_only_in_characters()
+    test_kozak_trigger_skips_commands()
     print("ALL TESTS OK")
     sys.exit(0)
