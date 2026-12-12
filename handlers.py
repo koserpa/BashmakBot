@@ -17,12 +17,13 @@ import requests
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatAction
 from aiogram.filters import BaseFilter, Command
-from aiogram.types import BufferedInputFile, Message, ReactionTypeEmoji
+from aiogram.types import BufferedInputFile, ForceReply, Message, ReactionTypeEmoji
 from google.genai import types
 
 import absence_utils
 import bot_state
 import drama_utils
+import input_prompt
 import persona
 import reminder_utils
 import user_memory
@@ -94,6 +95,25 @@ def _is_admin_message(message: Message) -> bool:
 class IsAdmin(BaseFilter):
     async def __call__(self, message: Message) -> bool:
         return _is_admin_message(message)
+
+
+class ReminderInput(BaseFilter):
+    """Відповідь на ForceReply-підказку /remind без аргументів.
+
+    Telegram надсилає команду з меню одразу, тому текст нагадування
+    збираємо наступним повідомленням. Приймаємо лише відповідь того,
+    хто відкрив підказку, і лише протягом TTL.
+    """
+
+    async def __call__(self, message: Message) -> bool:
+        replied = message.reply_to_message
+        user = message.from_user
+        if not replied or not user or not (message.text or "").strip():
+            return False
+        if (message.text or "").lstrip().startswith("/"):
+            return False
+        return input_prompt.match(
+            message.chat.id, user.id, "remind_text", replied.message_id)
 
 
 IMAGE_MIME_JPEG = "image/jpeg"
@@ -937,7 +957,36 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
             if message.from_user and message.from_user.username
             else (message.from_user.full_name if message.from_user else "Хтось")
         )
+        if not args_text.strip():
+            # Команда з меню прилітає одразу без тексту — питаємо його
+            # наступним кроком через ForceReply, а не лаємось інструкцією.
+            sent = await message.reply(
+                "⏰ Напиши нагадування у форматі <code>15m текст</code>.\n"
+                "Наприклад: <code>15m виключи газ</code>",
+                reply_markup=ForceReply(
+                    selective=True,
+                    input_field_placeholder="15m текст",
+                ),
+            )
+            if message.from_user:
+                input_prompt.remember(
+                    message.chat.id, message.from_user.id,
+                    "remind_text", sent.message_id)
+            return
         resp = reminder_utils.add_reminder(message.chat.id, user_id, user_mention, args_text)
+        await message.reply(resp)
+
+    @dp.message(ReminderInput())
+    async def on_reminder_input(message: Message):
+        """Текст, надісланий у відповідь на ForceReply від /remind."""
+        user = message.from_user
+        if not user or not message.text:
+            return
+        mention = (
+            f"@{user.username}" if user.username else user.full_name
+        )
+        resp = reminder_utils.add_reminder(
+            message.chat.id, user.id, mention, message.text.strip())
         await message.reply(resp)
 
     @dp.message(Command("reminders"))

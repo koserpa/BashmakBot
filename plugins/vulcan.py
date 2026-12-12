@@ -33,6 +33,7 @@ from aiogram.types import (
 )
 
 import bot_state
+import input_prompt
 import text_utils
 import vulcan_utils
 
@@ -511,6 +512,11 @@ def _addressed_to_bot(message: Message) -> bool:
 
 class AddressedToBot(BaseFilter):
     async def __call__(self, message: Message) -> bool:
+        # Відповідь на ForceReply (/remind, /fill, таро) не має
+        # перехоплюватись текстовим тригером VULCAN — навіть якщо в ній
+        # є слово «розклад» чи «оцінки».
+        if input_prompt.answers_prompt(message):
+            return False
         return _addressed_to_bot(message)
 
 

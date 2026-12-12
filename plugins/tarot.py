@@ -10,6 +10,10 @@
   /tarot <питання>    — ситуація / порада / підсумок
   /taro, /таро        — аліаси
 
+Кнопка «✍️ Своє питання» збирає питання через ForceReply: Telegram
+надсилає команду з меню одразу, тож дописати текст після /tarot
+«на льоту» не вийде — бот сам питає його наступним кроком.
+
 Текстові тригери («таро», «карта дня», «погадай») працюють лише зі
 зверненням до бота — як у плагіні VULCAN, щоб не смикати бота в
 звичайній розмові. На тригери діє кулдаун.
@@ -26,10 +30,11 @@ from zoneinfo import ZoneInfo
 from aiogram import F
 from aiogram.filters import BaseFilter, Command
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
+    CallbackQuery, ForceReply, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
 import bot_state
+import input_prompt
 import tarot_deck
 import text_utils
 from gemini_client import ask_gemini, quota_low, strip_reaction_marker
@@ -203,18 +208,27 @@ def _menu_kb() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(
             text="🧭 3 карти: ситуація — порада — підсумок",
             callback_data="tarot:sar")],
+        # Telegram надсилає команду з меню одразу, тому питання збираємо
+        # окремим кроком через ForceReply — без «/tarot <текст>».
+        [InlineKeyboardButton(
+            text="✍️ Своє питання", callback_data="tarot:ask")],
     ])
 
 
 def _again_kb(spread_key: str) -> InlineKeyboardMarkup:
+    ask = InlineKeyboardButton(
+        text="✍️ Своє питання", callback_data="tarot:ask")
     if spread_key == "day":
         # карта дня стабільна до кінця доби — «ще раз» нічого не змінить
-        return InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="🔀 Інший розклад", callback_data="tarot:menu"),
-        ]])
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🔁 Ще раз", callback_data="tarot:again"),
-    ]])
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(
+                text="🔀 Інший розклад", callback_data="tarot:menu")],
+            [ask],
+        ])
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔁 Ще раз", callback_data="tarot:again")],
+        [ask],
+    ])
 
 
 # --- Хендлери --------------------------------------------------------------
@@ -227,8 +241,8 @@ def _command_args(message: Message) -> str:
 def _menu_text() -> str:
     return (
         "🔮 <b>Таро</b>\n"
-        "Обери розклад або спитай конкретно: "
-        "<code>/tarot чи складу іспит</code>"
+        "Обери розклад кнопкою нижче або натисни «✍️ Своє питання».\n"
+        "Можна й одним рядком: <code>/tarot чи складу іспит</code>"
     )
 
 
@@ -264,6 +278,27 @@ async def on_tarot_callback(cq: CallbackQuery) -> None:
     if action == "menu":
         await msg.reply(_menu_text(), reply_markup=_menu_kb())
         return
+    if action == "ask":
+        if user_id is None:
+            return
+        user = cq.from_user
+        username = getattr(user, "username", None) if user else None
+        # selective=True діє лише на @згаданих у тексті або на автора
+        # повідомлення, на яке ми відповідаємо. Меню — наше повідомлення,
+        # тож у групах додаємо @username, інакше ForceReply нікого не
+        # змусить відповісти.
+        mention = f"@{username} " if username else ""
+        sent = await msg.reply(
+            f"{mention}✍️ Напиши своє питання одним повідомленням — "
+            "розкладу «ситуація / порада / підсумок».",
+            reply_markup=ForceReply(
+                selective=bool(username),
+                input_field_placeholder="Напиши питання…",
+            ),
+        )
+        input_prompt.remember(
+            msg.chat.id, user_id, "tarot_question", sent.message_id)
+        return
     if action == "again":
         spread_key, question, owner = _last_reading.get(
             msg.chat.id, ("sar", None, None))
@@ -275,6 +310,28 @@ async def on_tarot_callback(cq: CallbackQuery) -> None:
         return
 
     await _send_reading(msg, spread_key, question, sender, user_id=user_id)
+
+
+class _TarotQuestion(BaseFilter):
+    """Відповідь на ForceReply-підказку «Своє питання»."""
+
+    async def __call__(self, message: Message) -> bool:
+        replied = message.reply_to_message
+        user = message.from_user
+        if not replied or not user or not (message.text or "").strip():
+            return False
+        if (message.text or "").lstrip().startswith("/"):
+            return False
+        return input_prompt.match(
+            message.chat.id, user.id, "tarot_question", replied.message_id)
+
+
+async def on_tarot_question(message: Message) -> None:
+    question = (message.text or "").strip()
+    if not question:
+        return
+    sender = message.from_user.full_name if message.from_user else None
+    await _send_reading(message, "sar", question, sender)
 
 
 # --- Текстові тригери ------------------------------------------------------
@@ -312,6 +369,9 @@ class _TarotTrigger(BaseFilter):
         text = message.text or message.caption or ""
         if not text or text.lstrip().startswith("/"):
             return False
+        # відповідь на ForceReply «Своє питання» обробляє _TarotQuestion
+        if input_prompt.answers_prompt(message):
+            return False
         if not _TRIGGER_RE.search(text):
             return False
         return _addressed_to_bot(message)
@@ -337,6 +397,7 @@ async def on_tarot_trigger(message: Message) -> None:
 
 def register_handlers(dp) -> None:
     dp.message.register(cmd_tarot, Command("tarot", "taro", "таро"))
+    dp.message.register(on_tarot_question, _TarotQuestion())
     dp.message.register(on_tarot_trigger, _TarotTrigger())
     dp.callback_query.register(on_tarot_callback, F.data.startswith("tarot:"))
 

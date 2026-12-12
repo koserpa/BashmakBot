@@ -18,6 +18,7 @@ os.environ.setdefault("GEMINI_MODEL", "test-model")
 
 import tarot_deck as td
 import bot_state
+import input_prompt
 from plugins import tarot
 
 
@@ -115,6 +116,41 @@ def test_trigger_question() -> None:
     print("  тригери зі зверненням + питання ✓")
 
 
+def test_question_reply() -> None:
+    """Кнопка «Своє питання»: ловимо відповідь саме на ForceReply-підказку."""
+    input_prompt._pending.clear()
+
+    class FakeMessage:
+        def __init__(self, text: str, reply_to: int | None = 100,
+                     user_id: int = 1, chat_id: int = 5):
+            self.text = text
+            self.caption = None
+            self.reply_to_message = (
+                SimpleNamespace(message_id=reply_to) if reply_to else None
+            )
+            self.from_user = SimpleNamespace(id=user_id, full_name="Тест")
+            self.chat = SimpleNamespace(id=chat_id)
+
+    input_prompt.remember(5, 1, "tarot_question", 100)
+
+    async def check(msg: FakeMessage) -> bool:
+        return await tarot._TarotQuestion()(msg)
+
+    assert not asyncio.run(check(FakeMessage("питання", user_id=2)))
+    assert not asyncio.run(check(FakeMessage("/tarot")))
+    assert asyncio.run(check(FakeMessage("чи буде мир?")))
+    assert not asyncio.run(check(FakeMessage("ще раз")))
+    print("  ForceReply-питання ловиться ✓")
+
+
+def test_menu_has_ask_button() -> None:
+    kb = tarot._menu_kb()
+    data = [b.callback_data for row in kb.inline_keyboard for b in row]
+    assert "tarot:ask" in data
+    assert "tarot:sar" in data
+    print("  меню має кнопку «Своє питання» ✓")
+
+
 def test_formatting() -> None:
     drawn = [
         td.Drawn(td.BY_ID["major_13"], False),   # Смерть
@@ -155,6 +191,8 @@ def main() -> None:
     test_draw()
     test_daily_card()
     test_trigger_question()
+    test_question_reply()
+    test_menu_has_ask_button()
     test_formatting()
     print("ALL TESTS OK")
 

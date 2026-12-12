@@ -197,6 +197,22 @@ def test_kozak_trigger_skips_commands() -> None:
     assert not asyncio.run(check("/swap kozak"))
     assert not asyncio.run(check("/swap козак"))
     assert not asyncio.run(check("привіт, як ти"))
+
+    # відповідь на ForceReply (/remind, /fill, таро) не перехоплюємо
+    import input_prompt
+    from types import SimpleNamespace
+
+    input_prompt._pending.clear()
+    input_prompt.remember(5, 1, "remind_text", 100)
+    reply = SimpleNamespace(
+        text="15m випити з козаком",
+        caption=None,
+        chat=SimpleNamespace(id=5),
+        from_user=SimpleNamespace(id=1),
+        reply_to_message=SimpleNamespace(message_id=100),
+    )
+    assert not asyncio.run(KozakTriggerFilter()(reply))
+    print("  kozak не з'їдає ForceReply-відповідь ✓")
     print("  kozak-тригер не з'їдає /swap ✓")
 
 

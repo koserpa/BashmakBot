@@ -19,6 +19,7 @@ from aiogram.filters import BaseFilter, Command
 from aiogram.types import Message
 
 import bot_state
+import input_prompt
 from gemini_client import ask_gemini, quota_low, strip_reaction_marker
 from search_utils import get_current_date_str
 
@@ -41,6 +42,9 @@ class KozakTriggerFilter(BaseFilter):
     async def __call__(self, message: Message) -> bool:
         text = message.text or message.caption or ""
         if not text or text.lstrip().startswith("/"):
+            return False
+        # не з'їдаємо відповідь на ForceReply (/remind, /fill, таро)
+        if input_prompt.answers_prompt(message):
             return False
         return bool(_TRIGGER_RE.search(text))
 
