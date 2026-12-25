@@ -145,6 +145,21 @@ def fetch_holidays(year: int) -> list[dict]:
         return fallback
 
 
+def is_public_holiday(target_date: datetime.date | None = None) -> bool:
+    """Чи є дата офіційним державним святом Польщі (неробочий день)."""
+    d = target_date or _today()
+    cached = _HOLIDAYS_CACHE.get(d.year)
+    holidays = cached[1] if cached else get_static_holidays(d.year)
+    iso = d.isoformat()
+    return any(str(h.get("date", ""))[:10] == iso for h in holidays)
+
+
+def is_non_working_day(target_date: datetime.date | None = None) -> bool:
+    """Вихідний (сб/нд) або офіційне свято Польщі."""
+    d = target_date or _today()
+    return d.weekday() >= 5 or is_public_holiday(d)
+
+
 def get_sunday_shopping_info(target_date: datetime.date | None = None) -> str:
     """Повертає деталі про торгові неділі відносно поточної або переданої дати."""
     if target_date is None:

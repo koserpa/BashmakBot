@@ -149,7 +149,7 @@ async def main():
     log.info("Синхронізація дати з інтернетом запущена (кожні 8г)")
 
     tasks.spawn_watch("idle_chat", lambda: idle_chat_watcher(bot))
-    idle_hours = float(os.getenv("IDLE_HOURS", "7"))
+    idle_hours = float(os.getenv("IDLE_HOURS", "12") or "12")
     log.info(f"Спостерігач за тишею в чаті запущено (поріг {idle_hours}г)")
 
     tasks.spawn_watch("reminders", lambda: reminders_watcher(bot))

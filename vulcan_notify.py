@@ -43,6 +43,7 @@ log = logging.getLogger("Bashma4ek_Bot.vulcan.notify")
 TZ = ZoneInfo("Europe/Warsaw")
 
 import vulcan_utils as vu
+import poland_utils
 import state_store
 
 STATE_FILE = os.path.join(os.path.dirname(__file__), "data", "vulcan_notify.json")
@@ -1162,12 +1163,16 @@ async def notify_watcher(bot) -> None:
             continue
 
         _ensure_loaded()
+        day_off = poland_utils.is_non_working_day(now.date())
 
         # --- 1. зміни розкладу (кожне звернення до API тримає сесію живою) ---
-        try:
-            await _changes_cycle(bot)
-        except Exception as e:
-            log.exception(f"Vulcan notify: помилка циклу змін: {e}")
+        # У вихідні та свята розклад у чат не шлемо (ні зміни, ні дайджест,
+        # ні нагадування на завтра) — лише оцінки працюють як звичайно.
+        if not day_off:
+            try:
+                await _changes_cycle(bot)
+            except Exception as e:
+                log.exception(f"Vulcan notify: помилка циклу змін: {e}")
 
         # --- 1b. оцінки: окремий (рідший/частіший) інтервал ---
         if (config.VULCAN_GRADES_ENABLED
@@ -1184,7 +1189,7 @@ async def notify_watcher(bot) -> None:
         morning_due = (now.hour < 12
                        and (now.hour > m_hour
                             or (now.hour == m_hour and now.minute >= m_minute)))
-        if morning_due and _state.get("morning_done_day") != today:
+        if not day_off and morning_due and _state.get("morning_done_day") != today:
             ok = False
             try:
                 ok = await _morning_cycle(bot)
@@ -1197,7 +1202,7 @@ async def notify_watcher(bot) -> None:
                 _save()
 
         # --- 3. нагадування за день ---
-        if now.hour >= remind_hour and _state.get("remind_done_day") != today:
+        if not day_off and now.hour >= remind_hour and _state.get("remind_done_day") != today:
             ok = False
             try:
                 ok = await _tomorrow_cycle(bot)

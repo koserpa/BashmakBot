@@ -8,7 +8,6 @@ import asyncio
 import datetime
 import logging
 import os
-import random
 import time
 from typing import Any, Awaitable, Callable
 from zoneinfo import ZoneInfo
@@ -17,7 +16,7 @@ import requests
 from aiogram import Bot, Dispatcher, F
 from aiogram.enums import ChatAction
 from aiogram.filters import BaseFilter, Command
-from aiogram.types import BufferedInputFile, ForceReply, Message, ReactionTypeEmoji
+from aiogram.types import BufferedInputFile, ForceReply, Message
 from google.genai import types
 
 import absence_utils
@@ -25,6 +24,7 @@ import bot_state
 import drama_utils
 import input_prompt
 import persona
+import poland_utils
 import reminder_utils
 import user_memory
 import user_profiles
@@ -33,14 +33,11 @@ from config import (
     TRIGGER_NAMES, USER_MEMORY_ENABLED,
 )
 from features import (
-    REACT_UNPROMPTED_CHANCE,
-    REACT_UNPROMPTED_ENABLED,
     VOICE_REPLY_ENABLED,
     describe_flags,
 )
 from gemini_client import (
     ask_gemini,
-    check_reaction_worthy,
     gemini_stats,
     parse_reaction_answer,
     parse_voice_marker,
@@ -65,7 +62,6 @@ from search_utils import (
     get_current_date_str,
     get_web_context,
     is_image_query,
-    is_weekend,
     needs_web_search,
 )
 from text_utils import (
@@ -266,29 +262,8 @@ async def _try_send_image_url(bot: Bot, chat_id: int, url: str) -> bool:
 
 
 async def maybe_react_unprompted(bot: Bot, message: Message, sender: str, content_text: str) -> None:
-    """Може поставити емодзі-реакцію на будь-яке повідомлення, навіть якщо
-    бота не тегали — вибірково і лише коли це реально доречно."""
-    if not REACT_UNPROMPTED_ENABLED:
-        return
-    if not content_text or not content_text.strip():
-        return
-    if quota_low():
-        return
-    if random.random() > REACT_UNPROMPTED_CHANCE:
-        return
-
-    emoji = await check_reaction_worthy(sender, content_text)
-    if not emoji:
-        return
-
-    try:
-        await bot.set_message_reaction(
-            chat_id=message.chat.id,
-            message_id=message.message_id,
-            reaction=[ReactionTypeEmoji(emoji=emoji)],
-        )
-    except Exception:
-        log.exception("Не вдалось поставити незапитану реакцію")
+    """Емодзі-реакції на повідомлення вимкнено."""
+    return
 
 
 async def maybe_intervene_drama(bot: Bot, message: Message) -> None:
@@ -331,6 +306,8 @@ async def maybe_intervene_drama(bot: Bot, message: Message) -> None:
 async def maybe_poke_absent_user(bot: Bot, message: Message) -> None:
     """Якщо хтось відомий довго мовчить на фоні активного чату — іноді
     легко підколює його відсутність (лише за публічним профілем)."""
+    if poland_utils.is_non_working_day():
+        return
     chat_id = message.chat.id
     current_user_id = message.from_user.id if message.from_user else 0
 
@@ -379,10 +356,8 @@ async def maybe_poke_absent_user(bot: Bot, message: Message) -> None:
 
 def remember_only(bot: Bot, message: Message, sender: str, note: str) -> None:
     """Записує подію в історію чату без звернення до Gemini (коли бота не
-    згадали). Додатково запускає фонову перевірку — чи не варто все ж
-    відреагувати емодзі на це повідомлення (без тегу)."""
+    згадали). Реакції на повідомлення вимкнено."""
     bot_state.append_history(message.chat.id, {"role": "user", "parts": [{"text": f"{sender}: {note}"}]})
-    spawn_background(maybe_react_unprompted(bot, message, sender, note))
 
 
 async def process_and_reply(
@@ -455,33 +430,21 @@ async def process_and_reply(
 
     bot_state.append_history(chat_id, {"role": "user", "parts": [{"text": f"{sender}: {history_label}"}]})
 
-    # Якщо запитували картинку — реакція завжди заборонена, навіть якщо
-    # image_urls порожній (не знайшли фото). Модель має відповісти текстом.
-    reaction_emoji = parse_reaction_answer(answer) if not image_was_requested else None
-
+    # Емодзі-реакції на повідомлення вимкнено — завжди відповідаємо текстом.
+    # Якщо запитували картинку, а URL порожній (не знайшли фото) — окремий текст.
     if image_was_requested and not strip_reaction_marker(answer):
         answer = "Не знайшов нормального фото 😔"
-
-    if reaction_emoji:
-        # Реакцію НАВМИСНО не пишемо в історію як відповідь моделі: інакше
-        # модель бачить власні "(відреагував ...)" і заганяє себе в цикл,
-        # відповідаючи тільки емодзі.
-        try:
-            await bot.set_message_reaction(
-                chat_id=message.chat.id,
-                message_id=message.message_id,
-                reaction=[ReactionTypeEmoji(emoji=reaction_emoji)],
-            )
-        except Exception:
-            log.exception("Не вдалось поставити реакцію, відповідаю текстом")
-            await message.reply(reaction_emoji)
     else:
-        bot_state.append_history(chat_id, {"role": "model", "parts": [{"text": answer}]})
-        voice_sent = False
-        if should_send_voice:
-            voice_sent = await _send_voice_reply(bot, message.chat.id, answer, message.message_id)
-        if not voice_sent:
-            await message.reply(answer)
+        answer = strip_reaction_marker(answer)
+        if not answer.strip():
+            answer = "Не зміг сформулювати відповідь 🤔"
+
+    bot_state.append_history(chat_id, {"role": "model", "parts": [{"text": answer}]})
+    voice_sent = False
+    if should_send_voice:
+        voice_sent = await _send_voice_reply(bot, message.chat.id, answer, message.message_id)
+    if not voice_sent:
+        await message.reply(answer)
 
     for url in image_urls:
         await _try_send_image_url(bot, message.chat.id, url)
@@ -534,8 +497,10 @@ async def _reply_context(bot: Bot, message: Message) -> tuple[list, str]:
 
 async def send_idle_message(bot: Bot, chat_id: int) -> None:
     """Формує і надсилає одне проактивне повідомлення в тихий чат."""
+    if poland_utils.is_non_working_day():
+        return
     contents = bot_state.get_recent_context(chat_id)
-    idle_hours = float(os.getenv("IDLE_HOURS", "7"))
+    idle_hours = float(os.getenv("IDLE_HOURS", "12") or "12")
     contents.append(
         {
             "role": "user",
@@ -563,18 +528,18 @@ async def send_idle_message(bot: Bot, chat_id: int) -> None:
 async def idle_chat_watcher(bot: Bot):
     """Раз на idle_check_interval_sec проходиться по відомих чатах: якщо
     тиша довша за IDLE_HOURS і бот ще не писав за цей період тиші —
-    надсилає одне проактивне повідомлення. У суботу та неділю, а також
-    поза вікном IDLE_ACTIVE_FROM..IDLE_ACTIVE_TO (за Варшавою) проактивні
-    повідомлення вимкнено."""
-    idle_hours = float(os.getenv("IDLE_HOURS", "7"))
+    надсилає одне проактивне повідомлення. У суботу, неділю та свята
+    (а також поза вікном IDLE_ACTIVE_FROM..IDLE_ACTIVE_TO за Варшавою)
+    проактивні повідомлення вимкнено."""
+    idle_hours = float(os.getenv("IDLE_HOURS", "12") or "12")
     idle_check_interval_sec = 15 * 60
 
     while True:
         await asyncio.sleep(idle_check_interval_sec)
         now = time.time()
 
-        if is_weekend():
-            continue  # вихідні — бот сам не пише
+        if poland_utils.is_non_working_day():
+            continue  # вихідні/свята — бот сам не пише
 
         hour_now = datetime.datetime.now(TZ).hour
         if not (IDLE_ACTIVE_FROM_HOUR <= hour_now < IDLE_ACTIVE_TO_HOUR):
@@ -609,17 +574,15 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
             user_id = message.from_user.id if message.from_user else 0
             username = message.from_user.username if message.from_user else ""
             full_name = message.from_user.full_name if message.from_user else ""
-            text = message.text or message.caption or ""
 
             # реєстр користувачів за user_id (стабільний): для пам'яті
             # та профілів — працює і для людей без @username
             user_memory.note_user(user_id, username, full_name)
 
-            drama_utils.record_message(message.chat.id, user_id, text)
             absence_utils.record_activity(message.chat.id, user_id, username, full_name)
 
-            spawn_background(maybe_intervene_drama(bot, message))
-            spawn_background(maybe_poke_absent_user(bot, message))
+            if not poland_utils.is_non_working_day():
+                spawn_background(maybe_poke_absent_user(bot, message))
 
         return await handler(message, data)
 
@@ -638,8 +601,9 @@ def register_handlers(dp: Dispatcher, bot: Bot) -> None:
             "/rozklad_status — стан сесії VULCAN\n"
             "/vulcan_silence — вкл/викл проактивні сповіщення для чату\n"
             "/swap — моя персона: /swap (по колу) або /swap goga|roza|default\n"
-            "🔔 Автоматично: заміни/відміни в розкладі кидаю в чат сам, "
-            "вечором наперед попереджаю про sprawdzian/kartkówka/дз, ранком кажу розклад на сьогодні\n"
+            "🔔 Автоматично (у робочі дні — пн–пт, крім свят): заміни/відміни "
+            "в розкладі кидаю в чат сам, вечором наперед попереджаю про "
+            "sprawdzian/kartkówka/дз, ранком кажу розклад на сьогодні\n"
             "/remind 15m текст — поставити нагадування через 15 хв (є і 1h30m, і 18:00)\n"
             "/reminders — список активних нагадувань у чаті\n"
             "/remind_del номер — скасувати нагадування\n"
